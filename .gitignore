@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.vscode/
+.idea/
+
+# Google service account keys are secrets: never commit them
+google-key.json
+*key*.json
+*credentials*.json
+.env
+
+# generated output
+*.db
+*.xlsx
+!sample_data/*.xlsx
+
+# personal test files
+my_test_*

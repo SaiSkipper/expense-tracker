@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: pytest -v
+      - name: Import the sample bank statement and make a report
+        run: |
+          expense-tracker --db build/run.db import sample_data/bank_statement.csv
+          expense-tracker --db build/run.db month 2026-11
+          expense-tracker --db build/run.db report build/report.xlsx -m 2026-11
+      - name: Run the demo
+        run: expense-tracker --db build/demo.db demo

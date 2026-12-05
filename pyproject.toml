@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "expense-tracker"
+version = "1.0.0"
+description = "Record spending, import bank statements, keep monthly budgets, make Excel reports and sync with Google Sheets."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["openpyxl>=3.1", "gspread>=6"]
+keywords = ["expenses", "budget", "google-sheets", "gspread", "openpyxl", "excel", "csv", "sqlite", "tkinter"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+expense-tracker = "expense_tracker.cli:main"
+
+[project.gui-scripts]
+expense-tracker-app = "expense_tracker.gui:main"
+
+[tool.setuptools.packages.find]
+include = ["expense_tracker*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
