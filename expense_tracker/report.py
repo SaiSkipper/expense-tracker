@@ -53,6 +53,13 @@ def excel_report(db: Database, year: int, month: int, path: Path) -> Path:
     return path
 
 
+def _text(cell):
+    """Keep a cell's text as text: openpyxl would turn text starting with "=" into a live formula."""
+    if isinstance(cell.value, str):
+        cell.data_type = "s"
+    return cell
+
+
 def _summary_sheet(sheet, db: Database, year: int, month: int, money: str) -> None:
     sheet.title = "Summary"
     summary = db.summary(year, month)
@@ -70,7 +77,7 @@ def _summary_sheet(sheet, db: Database, year: int, month: int, money: str) -> No
     headers = ["Category", "Spent", "Budget", "Left", "% of budget", "Transactions"]
     _header(sheet, top, headers)
     for index, total in enumerate(summary.categories, start=top + 1):
-        sheet.cell(index, 1, total.category)
+        _text(sheet.cell(index, 1, total.category))
         sheet.cell(index, 2, float(total.spent)).number_format = money
         if total.budget is not None:
             sheet.cell(index, 3, float(total.budget)).number_format = money
@@ -126,9 +133,9 @@ def _transactions_sheet(sheet, transactions: list[Transaction], money: str) -> N
     for index, t in enumerate(sorted(transactions, key=lambda t: t.date), start=2):
         sheet.cell(index, 1, t.date).number_format = "yyyy-mm-dd"
         sheet.cell(index, 2, t.kind.label)
-        sheet.cell(index, 3, t.category)
-        sheet.cell(index, 4, t.description)
-        sheet.cell(index, 5, t.account)
+        _text(sheet.cell(index, 3, t.category))
+        _text(sheet.cell(index, 4, t.description))
+        _text(sheet.cell(index, 5, t.account))
         sheet.cell(index, 6, float(t.signed)).number_format = money
     _widths(sheet, [12, 10, 22, 40, 14, 16])
     sheet.freeze_panes = "A2"
@@ -155,6 +162,11 @@ def _widths(sheet, widths: list[int]) -> None:
 FIELDS = ["id", "date", "type", "category", "description", "account", "amount"]
 
 
+def csv_text(value: str) -> str:
+    """Text Excel shows as typed when it opens the CSV: one that starts like a formula gets a leading '."""
+    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+
 def export(db: Database, path: Path, start: date | None = None, end: date | None = None) -> Path:
     """Transactions as CSV (opens in Excel) or JSON. Expenses are negative amounts."""
     rows = [{"id": t.id, "date": t.date.isoformat(), "type": t.kind.label, "category": t.category,
@@ -167,7 +179,8 @@ def export(db: Database, path: Path, start: date | None = None, end: date | None
         with open(path, "w", newline="", encoding="utf-8-sig") as handle:  # utf-8-sig: Excel shows Arabic right
             writer = csv.DictWriter(handle, fieldnames=FIELDS)
             writer.writeheader()
-            writer.writerows(rows)
+            text_fields = ("category", "description", "account")
+            writer.writerows({k: csv_text(v) if k in text_fields else v for k, v in row.items()} for row in rows)
     elif path.suffix.lower() == ".xlsx":
         if start is None:
             raise ValueError("Choose a month for an Excel report")

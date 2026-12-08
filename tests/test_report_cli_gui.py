@@ -1,3 +1,4 @@
+import csv
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -157,3 +158,26 @@ def test_shift_month():
 
     assert shift_month(2026, 1, -1) == (2025, 12)
     assert shift_month(2026, 12, 1) == (2027, 1)
+
+
+TRAP = '=HYPERLINK("https://evil.example","Click")'
+
+
+def test_imported_text_never_becomes_a_formula_in_excel(db, tmp_path):
+    # Descriptions come from bank files: one written like a formula must stay text in the report.
+    db.add(Transaction(date(2026, 11, 2), Decimal("3"), Kind.EXPENSE, "=1+1", TRAP, "=2+2"))
+    book = load_workbook(excel_report(db, 2026, 11, tmp_path / "report.xlsx"))
+
+    texts = {c.value for sheet in book for row in sheet.iter_rows() for c in row if c.data_type == "s"}
+    formulas = {c.value for sheet in book for row in sheet.iter_rows() for c in row if c.data_type == "f"}
+    assert {TRAP, "=1+1", "=2+2"} <= texts
+    assert not {TRAP, "=1+1", "=2+2"} & formulas
+
+
+def test_csv_export_defuses_formulas(db, tmp_path):
+    db.add(Transaction(date(2026, 11, 2), Decimal("3"), Kind.EXPENSE, "+1+1", TRAP, "@SUM(1)"))
+    rows = list(csv.DictReader(export(db, tmp_path / "out.csv").open(encoding="utf-8-sig")))
+
+    assert rows[0]["description"] == "'" + TRAP
+    assert rows[0]["category"] == "'+1+1" and rows[0]["account"] == "'@SUM(1)"
+    assert rows[0]["amount"] == "-3.00"  # a negative amount is a number, not a formula: no quote
