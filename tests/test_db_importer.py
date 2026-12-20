@@ -119,6 +119,16 @@ def test_import_arabic_headers_semicolon_cp1256(tmp_path, db):
     assert groceries.date == date(2026, 11, 5)
 
 
+def test_arabic_headers_written_with_ha_or_without_hamza(tmp_path, db):
+    # People type القيمه for القيمة and ايداعات for إيداعات; both are the same header.
+    path = tmp_path / "bank.csv"
+    path.write_text("التاريخ,البيان,القيمه,الفئه\n05/11/2026,بقالة,-12.5,Groceries\n", encoding="utf-8")
+    result = import_file(path, db.guess_category)
+    assert len(result.transactions) == 1, result.issues
+    assert result.transactions[0].amount == Decimal("12.5")
+    assert result.transactions[0].category == "Groceries"
+
+
 def test_import_excel_with_real_dates_and_bad_row(tmp_path, db):
     workbook = Workbook()
     sheet = workbook.active

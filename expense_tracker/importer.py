@@ -61,14 +61,22 @@ class ImportResult:
         return sum((t.amount for t in self.transactions if t.kind is Kind.INCOME), Decimal("0"))
 
 
+# Arabic letters people use interchangeably in headers: القيمة / القيمه, إيداع / ايداع.
+ARABIC_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي", "ـ": None})
+
+
 def normalize(header: object) -> str:
-    return " ".join(re.sub(r"[()\[\]:#*._\-]+", " ", str(header or "").lower()).split())
+    text = str(header or "").lower().translate(ARABIC_FOLD)
+    return " ".join(re.sub(r"[()\[\]:#*._\-]+", " ", text).split())
+
+
+FOLDED_COLUMNS = {field_name: {normalize(alias) for alias in aliases} for field_name, aliases in COLUMNS.items()}
 
 
 def find_columns(row: list[object]) -> dict[str, int]:
     names = [normalize(cell) for cell in row]
     found: dict[str, int] = {}
-    for field_name, aliases in COLUMNS.items():
+    for field_name, aliases in FOLDED_COLUMNS.items():
         for index, name in enumerate(names):
             if name in aliases and index not in found.values():
                 found[field_name] = index
