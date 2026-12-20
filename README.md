@@ -1,5 +1,9 @@
 # Expense Tracker
 
+[![tests](https://github.com/SaiSkipper/expense-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/SaiSkipper/expense-tracker/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
 A desktop app and command-line tool to see where your money goes. Add what you spend, or import a bank statement,
 set a monthly budget per category, get a formatted Excel report with charts, and sync both ways with a Google Sheet
 so you can add expenses from your phone.
