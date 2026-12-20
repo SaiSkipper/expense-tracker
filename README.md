@@ -164,3 +164,6 @@ pytest
 GitHub Actions runs the tests on Windows and Ubuntu with Python 3.10, 3.12 and 3.13. It also imports the sample
 statement and builds a report.
 
+## License
+
+MIT, see [LICENSE](LICENSE).
