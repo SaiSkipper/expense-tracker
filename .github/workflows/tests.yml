@@ -17,6 +17,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
+      - run: ruff check .
       - run: pytest -v
       - name: Import the sample bank statement and make a report
         run: |

@@ -12,18 +12,26 @@ import threading
 import tkinter as tk
 import webbrowser
 from calendar import month_name
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Callable
 
 from .cli import DATABASE_FILE, KEY_FILE_NAME
 from .db import Database, MonthSummary, month_range
 from .demo import fill_demo
 from .importer import ImportResult, import_file, parse_date
-from .models import (ACCOUNTS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, Kind, Transaction, category_color,
-                     format_money, parse_amount)
+from .models import (
+    ACCOUNTS,
+    EXPENSE_CATEGORIES,
+    INCOME_CATEGORIES,
+    Kind,
+    Transaction,
+    category_color,
+    format_money,
+    parse_amount,
+)
 from .report import excel_report
 
 COLORS = {"bg": "#f3f4f6", "card": "#ffffff", "border": "#e5e7eb", "text": "#111827", "muted": "#6b7280",

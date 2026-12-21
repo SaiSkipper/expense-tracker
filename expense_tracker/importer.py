@@ -13,11 +13,11 @@ from __future__ import annotations
 import csv
 import io
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Callable, Iterable
 
 from .models import EXPENSE_CATEGORIES, INCOME_CATEGORIES, Kind, Transaction, parse_amount
 

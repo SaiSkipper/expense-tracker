@@ -43,7 +43,7 @@ def fill_demo(db: Database, today: date | None = None, months: int = 4, seed: in
             last_day = today.day
 
         def day(wanted: int) -> date:
-            return date(year, month, min(wanted, last_day))
+            return date(year, month, min(wanted, last_day))  # noqa: B023 - called right away, inside this loop
 
         added.append(Transaction(day(1), Decimal("950.000"), Kind.INCOME, "Salary", "Salary - Bright Pixel Studio",
                                  "Bank transfer", source="demo"))
