@@ -170,3 +170,60 @@ def test_parse_date(value, expected):
 def test_parse_date_rejects_nonsense():
     with pytest.raises(ValueError):
         parse_date("tomorrow")
+
+
+def statement(tmp_path, text, name="s.csv"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def read(tmp_path, db, text):
+    result = import_file(statement(tmp_path, text), db.guess_category)
+    assert not result.issues, result.issues
+    return [(t.date.day, str(t.signed.normalize()), t.description) for t in result.transactions]
+
+
+@pytest.mark.parametrize("text", [
+    "Date,Description,Amount (JOD)\n13/12/2026,Shop,-5.000\n14/12/2026,Pay,500\n",
+    "Date,Description,Amount in JOD\n13/12/2026,Shop,JOD -5.000\n14/12/2026,Pay,JOD 500\n",
+    "Transaction Date,Details,Debit Amount,Credit Amount,Balance\n13/12/2026,Shop,5.000,,95\n14/12/2026,Pay,-,500,595\n",
+    "Date,Type,Description,Paid out (£),Paid in (£),Balance (£)\n13 Dec 2026,DD,Shop,5.00,,95\n14 Dec 2026,CR,Pay,,500.00,9\n",
+    "Date,Type,Description,Amount\n13/12/2026,POS,Shop,-5\n14/12/2026,Transfer,Pay,500\n",
+    "Date,Description,Amount,Type\n13/12/2026,Shop,5,DR\n14/12/2026,Pay,500,CR\n",
+    "Date,Description,Amount\n20261213,Shop,5.00 DR\n20261214,Pay,500.00 CR\n",
+    "التاريخ,البيان,المبلغ (دينار)\n13 كانون الأول 2026,Shop,-5\n14 ديسمبر 2026,Pay,500\n",
+])
+def test_the_many_ways_banks_write_a_statement(tmp_path, db, text):
+    rows = read(tmp_path, db, text)
+    assert rows == [(13, "-5", "Shop"), (14, "5E+2", "Pay")]
+
+
+def test_decimal_comma_is_decided_from_the_whole_file(tmp_path, db):
+    rows = read(tmp_path, db, "Date;Description;Amount\n13.12.2026;Shop, big;-12,50\n14.12.2026;Tax;-1.250\n")
+    assert rows == [(13, "-12.5", "Shop, big"), (14, "-1.25E+3", "Tax")]
+
+
+def test_two_equal_purchases_on_one_day_are_both_kept(tmp_path, db):
+    path = statement(tmp_path, "Date,Description,Amount\n13/12/2026,Bus ticket,-0.5\n13/12/2026,Bus ticket,-0.5\n")
+    for expected in ((2, 0), (0, 2)):  # imported twice: nothing new
+        added, old = db.add_many(import_file(path, db.guess_category).transactions)
+        assert (len(added), len(old)) == expected
+    longer = statement(tmp_path, path.read_text(encoding="utf-8") + "13/12/2026,Bus ticket,-0.5\n")
+    assert len(db.add_many(import_file(longer, db.guess_category).transactions)[0]) == 1
+
+
+def test_unicode_text_and_damaged_excel(tmp_path, db):
+    path = tmp_path / "x.txt"
+    path.write_bytes("Date\tDescription\tAmount\n13/12/2026\tمتجر\t-5\n".encode("utf-16"))
+    assert import_file(path, db.guess_category).transactions[0].description == "متجر"
+    broken = tmp_path / "x.xlsx"
+    broken.write_bytes(b"PK\x03\x04 not a workbook")
+    with pytest.raises(ValueError, match="save it again"):
+        import_file(broken, db.guess_category)
+
+
+def test_search_takes_percent_literally(db):
+    db.add(expense(1, "5", description="Loan 5% fee"))
+    db.add(expense(2, "5", description="Loan 5 fee"))
+    assert [t.description for t in db.transactions(search="5%")] == ["Loan 5% fee"]

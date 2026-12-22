@@ -15,14 +15,17 @@ so you can add expenses from your phone.
 - **Bank statement import (CSV and Excel).** Each bank formats its export differently, so the importer finds the
   columns itself:
   - account details above the header
-  - one signed *Amount* column, or separate *Debit* and *Credit* columns
-  - Arabic headers and digits
+  - one signed *Amount* column, or separate *Debit* and *Credit* columns, also when the header names the currency
+    (`Amount (JOD)`, `Paid out (£)`)
+  - amounts such as `JOD -12.50`, `(12.50)`, `12.50 DR` and `1.250,00`
+  - Arabic headers, month names and digits
   - Windows-1256 encoded files
   - semicolon separators and decimal commas
   - real Excel dates
 
   It decides whether `05/11/2026` means the 5th of November or the 11th of May by looking at the whole file. It
-  skips anything already imported, and it shows a preview before saving.
+  skips anything already imported (but keeps two equal purchases made on one day), and it shows a preview before
+  saving.
 - **Automatic categories.** `POS 4411 CAREEM RIDE AMMAN` becomes *Transport* and `راتب شهر 11` becomes *Salary*.
   When you correct a category, the app remembers it for that shop from then on.
 - **Monthly budgets.** Each category gets a progress bar that turns orange at 80% and red when you go over. The
@@ -134,12 +137,16 @@ app's, the sheet's, and how the row looked after the last sync. From that it kno
 | row deleted | unchanged | deleted in the app |
 | row deleted | edited | kept, and written back to the sheet |
 | – | deleted | the row is removed from the sheet |
+| every row gone at once | – | taken for an accident: nothing is deleted, the rows are put back |
 | unreadable, e.g. "abc" as the amount | – | kept, with a note in the *Note* column saying what to fix |
 
-The sheet is protected against bad data in three ways:
+The sheet is written in a single request, and the app changes only after Google has accepted it. A connection that
+drops half-way loses nothing: the next sync carries on.
 
-- Text that starts like a formula (`=`, `+`, `-`, `@`) is written as text, so it never runs.
-- IDs are written as text, so Google Sheets cannot turn them into numbers.
+The data is protected in two more ways:
+
+- Text and IDs are written as text, so a formula never runs and Google Sheets cannot turn `0012` or `3-4` into a
+  number or a date.
 - *Type* and *Category* get drop-down lists.
 
 ## Project layout

@@ -20,17 +20,36 @@ class FakeWorksheet:
         self.cells: list[list[object]] = []
         self.formats: list[tuple[str, dict]] = []
         self.frozen = 0
+        self.row_count = 1000
+        self.offline_after = -1  # number of writes that still work before the connection drops
 
     def get_values(self, **_kwargs: object) -> list[list[object]]:
         width = max((len(r) for r in self.cells), default=0)
         return [[*row, *[""] * (width - len(row))] for row in self.cells]
 
+    def _write(self) -> None:
+        if self.offline_after == 0:
+            raise ConnectionError("connection lost")
+        self.offline_after -= 1
+
     def clear(self) -> None:
+        self._write()
         self.cells = []
+
+    def resize(self, rows: int | None = None, cols: int | None = None) -> None:
+        self._write()
+        self.row_count = rows or self.row_count
 
     def update(self, values: list[list[object]], range_name: str = "A1", **_kwargs: object) -> None:
         assert range_name == "A1"
-        self.cells = [[typed(v) for v in row] for row in values]
+        self._write()
+        assert len(values) <= self.row_count, "Range exceeds grid limits"
+        for number, row in enumerate(values):  # only the cells that were sent change
+            if number == len(self.cells):
+                self.cells.append([])
+            self.cells[number][:len(row)] = [typed(v) for v in row]
+        while self.cells and not any(c != "" for c in self.cells[-1]):
+            self.cells.pop()
 
     def format(self, ranges: str, format: dict) -> None:  # noqa: A002 (gspread's name)
         self.formats.append((ranges, format))
@@ -53,6 +72,8 @@ def typed(value: object) -> object:
             return value[1:]
         if re.fullmatch(r"-?\d+(\.\d+)?", value):
             return float(value)
+        if re.fullmatch(r"\d{1,2}-\d{1,2}", value):
+            return f"{value}-2026"
     return value
 
 

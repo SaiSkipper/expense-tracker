@@ -341,7 +341,7 @@ class ImportDialog(Dialog):
         self.result = result
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
-        fresh = [t for t in result.transactions if not app.db.is_duplicate(t)]
+        fresh, _old = app.db.split_duplicates(result.transactions)
         self.fresh = fresh
         currency = app.currency
         ttk.Label(self, style="Bold.TLabel", text=(
@@ -384,7 +384,7 @@ class ImportDialog(Dialog):
         self.grab_set()
 
     def save(self) -> None:
-        added, _duplicates = self.app.db.add_many(self.fresh)
+        added, _duplicates = self.app.db.add_many(self.fresh, skip_duplicates=False)  # sorted out above
         self.destroy()
         if added:
             newest = max(t.date for t in added)

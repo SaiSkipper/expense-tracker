@@ -154,3 +154,63 @@ def test_key_file_errors_are_friendly(tmp_path):
     good.write_text(json.dumps({"type": "service_account", "client_email": "robot@p.iam.gserviceaccount.com",
                                 "private_key": "x"}), encoding="utf-8")
     assert sheets.service_account_email(good) == "robot@p.iam.gserviceaccount.com"
+
+
+def test_connection_lost_during_sync_loses_nothing(db, spreadsheet):
+    add(db, description="One")
+    add(db, description="Two")
+    sheets.sync(db, spreadsheet, TODAY)
+    tab(spreadsheet).type_row("", "2026-12-04", "Expense", "3.5", "", "Starbucks", "Cash")
+    del tab(spreadsheet).cells[tab(spreadsheet).find(db.transactions()[0].id)]
+    for working in range(3):  # wherever it breaks
+        tab(spreadsheet).offline_after = working
+        try:
+            sheets.sync(db, spreadsheet, TODAY)
+        except ConnectionError:
+            pass
+    tab(spreadsheet).offline_after = -1
+    sheets.sync(db, spreadsheet, TODAY)
+    assert sorted(t.description for t in db.transactions()) == ["One", "Starbucks"]
+    assert len(tab(spreadsheet).cells) == 3
+
+
+def test_an_emptied_sheet_does_not_empty_the_app(db, spreadsheet):
+    add(db, description="One")
+    add(db, description="Two")
+    sheets.sync(db, spreadsheet, TODAY)
+    for left in ([], [list(sheets.HEADERS)]):
+        tab(spreadsheet).cells = left
+        result = sheets.sync(db, spreadsheet, TODAY)
+        assert len(db.transactions()) == 2 and len(tab(spreadsheet).cells) == 3
+        assert "put back" in result.problems[0][1] and not result.deleted_from_sheet
+
+
+def test_more_rows_than_a_new_sheet_has(db, spreadsheet):
+    db.add_many([Transaction(date(2026, 12, 1), Decimal(n + 1), Kind.EXPENSE, "Other", f"Item {n}") for n in range(1200)])
+    assert sheets.sync(db, spreadsheet, TODAY).rows_written == 1200
+    assert len(tab(spreadsheet).cells) == 1201
+
+
+def test_text_that_looks_like_a_number_or_date_comes_back_the_same(db, spreadsheet):
+    add(db, description="0012")
+    add(db, description="3-4")
+    for _ in range(2):
+        assert not sheets.sync(db, spreadsheet, TODAY).changed_from_sheet
+    assert {t.description for t in db.transactions()} == {"0012", "3-4"}
+
+
+def test_an_error_from_google_is_explained(db, spreadsheet, monkeypatch):
+    import gspread
+
+    class Refused(gspread.exceptions.APIError):
+        def __init__(self):
+            Exception.__init__(self, "[429]: RESOURCE_EXHAUSTED")
+
+        __str__ = Exception.__str__
+
+    def refuse(*_args):
+        raise Refused
+
+    monkeypatch.setattr(spreadsheet, "worksheet", refuse)
+    with pytest.raises(sheets.SyncError, match="slow down"):
+        sheets.sync(db, spreadsheet, TODAY)

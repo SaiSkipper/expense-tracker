@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from .models import Kind
+from .models import EXPENSE_CATEGORIES, Kind
 
 RULES: list[tuple[str, str]] = [
     ("Salary", r"salary|payroll|wage|راتب|رواتب"),
@@ -18,15 +18,16 @@ RULES: list[tuple[str, str]] = [
                   r"بقالة|سوبرماركت|سوبر ماركت|كارفور|مخبز|bakery"),
     ("Restaurants & Cafés", r"restaurant|cafe|café|coffee|starbucks|costa|mcdonald|kfc|burger|pizza|shawarma|"
                             r"talabat|careem food|deliveroo|مطعم|قهوة|كافيه|شاورما|طلبات"),
-    ("Transport", r"uber|careem|taxi|bolt|petrol|fuel|gas station|jopetrol|manaseer|total energies|parking|bus|"
+    ("Transport", r"\buber\b|careem|taxi|\bbolt\b|petrol|\bfuel|gas station|jopetrol|manaseer|total energies|"
+                  r"parking|\bbus(es)?\b|"
                   r"بنزين|تكسي|تاكسي|كريم|مواصلات|محروقات"),
-    ("Bills & Utilities", r"electric|jepco|idaco|water|miyahuna|yarmouk water|gas bill|كهرباء|مياه|فاتورة"),
+    ("Bills & Utilities", r"electric|jepco|idaco|\bwater\b|miyahuna|gas bill|كهرباء|مياه|فاتورة"),
     ("Phone & Internet", r"\bzain\b|orange|umniah|internet|mobile bill|زين|أورنج|اورنج|أمنية|امنية|انترنت"),
-    ("Health", r"pharmac|hospital|clinic|doctor|dental|lab test|gym|صيدلية|مستشفى|عيادة|طبيب"),
-    ("Education", r"course|udemy|coursera|universit|school|tuition|bookstore|books|جامعة|مدرسة|دورة"),
+    ("Health", r"pharmac|hospital|clinic|doctor|dental|lab test|\bgym\b|صيدلية|مستشفى|عيادة|طبيب"),
+    ("Education", r"\bcourses?\b|udemy|coursera|universit|school|tuition|bookstore|\bbooks\b|جامعة|مدرسة|دورة"),
     ("Entertainment", r"netflix|spotify|shahid|anghami|cinema|playstation|steam|xbox|youtube|سينما"),
     ("Travel", r"airline|airways|royal jordanian|hotel|booking\.com|airbnb|flight|طيران|فندق"),
-    ("Shopping", r"amazon|noon|shein|ikea|zara|h&m|\bmall\b|store|shop|متجر|مول"),
+    ("Shopping", r"amazon|\bnoon\b|shein|ikea|\bzara\b|h&m|\bmall\b|\bstores?\b|shop|متجر|مول"),
     ("Gifts & Donations", r"gift|donation|charity|zakat|هدية|تبرع|زكاة|صدقة"),
 ]
 COMPILED = [(category, re.compile(pattern, re.I)) for category, pattern in RULES]
@@ -45,7 +46,10 @@ def guess_category(description: str, kind: Kind, learned: dict[str, str] | None 
     """The best category for a description. Corrections the user made win over the built-in rules."""
     key = merchant_key(description)
     if learned and key and key in learned:
-        return learned[key]
+        category = learned[key]
+        built_in = category in INCOME_CATEGORY_NAMES or category in EXPENSE_CATEGORIES
+        if not built_in or (category in INCOME_CATEGORY_NAMES) == (kind is Kind.INCOME):
+            return category
     for category, pattern in COMPILED:
         if pattern.search(description):
             if (category in INCOME_CATEGORY_NAMES) == (kind is Kind.INCOME):

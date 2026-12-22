@@ -6,8 +6,10 @@ import re
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
+
+from .numbers import parse_decimal
 
 
 class Kind(str, Enum):
@@ -21,9 +23,10 @@ class Kind(str, Enum):
     @classmethod
     def parse(cls, text: str) -> Kind:
         word = str(text or "").strip().lower()
-        if word in ("expense", "expenses", "out", "spent", "debit", "-", "مصروف", "مصاريف"):
+        if word in ("expense", "expenses", "out", "spent", "debit", "dr", "db", "d", "withdrawal", "-", "مصروف",
+                    "مصاريف", "مدين", "سحب"):
             return cls.EXPENSE
-        if word in ("income", "in", "earned", "credit", "+", "دخل"):
+        if word in ("income", "in", "earned", "credit", "cr", "c", "deposit", "+", "دخل", "دائن", "إيداع", "ايداع"):
             return cls.INCOME
         raise ValueError(f"type {text!r} must be Expense or Income")
 
@@ -53,6 +56,11 @@ def new_id() -> str:
     return uuid.uuid4().hex[:10]
 
 
+def clean(text: str) -> str:
+    """One line of plain text: Excel refuses control characters, and some bank files contain them."""
+    return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text).split())
+
+
 @dataclass
 class Transaction:
     date: date
@@ -65,10 +73,12 @@ class Transaction:
     source: str = "manual"  # manual, import, sheet, demo
 
     def __post_init__(self) -> None:
-        if self.amount <= 0:
+        if not self.amount.is_finite() or self.amount >= MAX_AMOUNT:
+            raise ValueError("the amount is too large")
+        if money(self.amount) <= 0:
             raise ValueError("the amount must be more than 0")
-        self.description = " ".join(self.description.split())
-        self.category = self.category.strip() or ("Other" if self.kind is Kind.EXPENSE else "Other income")
+        self.description, self.account = clean(self.description), clean(self.account)
+        self.category = clean(self.category) or ("Other" if self.kind is Kind.EXPENSE else "Other income")
 
     @property
     def signed(self) -> Decimal:
@@ -82,7 +92,8 @@ class Transaction:
 
 THREE_DECIMALS = {"JOD", "KWD", "BHD", "OMR", "TND", "LYD", "IQD"}
 SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
-CURRENCY_WORDS = re.compile(r"[A-Za-z]{2,3}\b|[$€£]|د\.ا|دينار|JD", re.I)
+DEBIT_MARK = re.compile(r"\d\s*(dr|db|debit)\.?\s*$", re.I)  # "12.50 DR": money out
+MAX_AMOUNT = Decimal(10) ** 12
 
 
 def money(value: Decimal) -> Decimal:
@@ -102,28 +113,15 @@ def format_money(value: Decimal | None, currency: str = "", signed: bool = False
     return f"{sign}{number} {currency}".strip()
 
 
-def parse_amount(text: object) -> Decimal:
-    """Amounts as banks write them: "1,234.50", "-12", "(12.00)", "12.00-", "JOD 5.000", "٣٥٫٥".
+def parse_amount(text: object, decimal_comma: bool = False) -> Decimal:
+    """Amounts as banks write them: "1,234.50", "-12", "(12.00)", "12.00-", "JOD -5.000", "12.50 DR", "٣٥٫٥".
 
-    Returns a signed Decimal: negative for money going out when the text says so.
+    Returns a signed Decimal: negative for money going out when the text says so. `decimal_comma` says how to
+    read 1,250 and 1.250, which alone can mean either (see numbers.uses_decimal_comma).
     """
-    if isinstance(text, (int, float, Decimal)) and not isinstance(text, bool):
-        return Decimal(str(text))
-    raw = str(text or "").strip().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,"))
-    if not raw:
-        raise ValueError("the amount is empty")
-    negative = raw.startswith("-") or raw.endswith("-") or (raw.startswith("(") and raw.endswith(")"))
-    number = CURRENCY_WORDS.sub("", raw).strip("()-+  ")
-    number = number.replace(" ", "").replace(" ", "")
-    if "," in number and "." in number:
-        number = number.replace(",", "") if number.rfind(".") > number.rfind(",") else \
-            number.replace(".", "").replace(",", ".")
-    elif number.count(",") == 1 and len(number.split(",")[1]) in (1, 2):
-        number = number.replace(",", ".")  # European decimal comma: "12,50"
-    else:
-        number = number.replace(",", "")
-    try:
-        value = Decimal(number)
-    except InvalidOperation:
-        raise ValueError(f"amount {text!r} is not a number") from None
-    return -value if negative else value
+    if isinstance(text, float):
+        text = f"{text:.6f}" if abs(text) < 1e15 else str(text)  # Excel keeps 39.99 as 39.989999999999995
+    value = parse_decimal(text, "amount", decimal_comma)
+    if isinstance(text, str) and value > 0 and DEBIT_MARK.search(text):
+        value = -value
+    return value

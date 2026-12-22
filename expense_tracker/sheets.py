@@ -12,6 +12,10 @@ last sync (kept in the database). That tells who changed what:
 - a row deleted in the sheet but not changed in the app → deleted in the app
 - a transaction deleted in the app                    → its row disappears from the sheet
 - a row the app cannot read (e.g. "abc" as amount)    → kept in the sheet with a note saying what to fix
+- every row gone at once                              → taken for an accident: nothing is deleted, all are put back
+
+The sheet is written first, in a single request, and the app is changed only after Google accepted it. If the
+connection drops at any point, nothing is lost and the next sync carries on.
 
 Access uses a Google service account: a robot account with a key file, which you share the sheet with.
 """
@@ -41,12 +45,14 @@ class SyncError(Exception):
 
 class Worksheet(Protocol):  # the part of gspread's Worksheet that is used, so tests can use a fake sheet
     id: int
+    row_count: int
 
     def get_values(self, **kwargs: Any) -> list[list[Any]]: ...
     def clear(self) -> Any: ...
     def update(self, values: list[list[Any]], range_name: str, **kwargs: Any) -> Any: ...
     def format(self, ranges: str, format: dict) -> Any: ...
     def freeze(self, rows: int) -> Any: ...
+    def resize(self, rows: int | None = None, cols: int | None = None) -> Any: ...
 
 
 @dataclass
@@ -143,7 +149,8 @@ def row_values(t: Transaction) -> list[Any]:
 
 
 def _text(value: str) -> str:
-    return "'" + value if value[:1] in ("=", "+", "-", "@") else value
+    """Written as text, whatever it looks like: Google would turn "0012" into 12 and "3-4" into a date."""
+    return "'" + value if value else ""
 
 
 def row_key(t: Transaction) -> str:
@@ -171,7 +178,15 @@ def parse_row(cells: list[Any], db: Database) -> Transaction:
 # --------------------------------------------------------------------------- sync
 
 def sync(db: Database, spreadsheet: Any, today: date | None = None) -> SyncResult:
-    today = today or date.today()
+    from gspread.exceptions import APIError
+
+    try:
+        return _sync(db, spreadsheet, today or date.today())
+    except APIError as error:
+        raise SyncError(explain_api_error(error)) from None
+
+
+def _sync(db: Database, spreadsheet: Any, today: date) -> SyncResult:
     result = SyncResult()
     sheet = _tab(spreadsheet, TRANSACTIONS_TAB)
     values = sheet.get_values(value_render_option="UNFORMATTED_VALUE", date_time_render_option="FORMATTED_STRING")
@@ -197,45 +212,63 @@ def sync(db: Database, spreadsheet: Any, today: date | None = None) -> SyncResul
                 result.problems.append((number, f"{reason}; the app's version was put back"))
             else:
                 result.problems.append((number, reason))
-                kept_problem_rows.append([*cells[:7], *[""] * (7 - len(cells[:7])), f"⚠ Not in the app: {reason}"])
+                as_typed = [_text(c) if isinstance(c, str) else c for c in cells[:7]]
+                kept_problem_rows.append([*as_typed, *[""] * (7 - len(as_typed)), f"⚠ Not in the app: {reason}"])
             continue
         is_copy = transaction.id in in_sheet  # the same ID twice: a row copied to add a similar expense
         if is_copy or not str(cells[0]).strip() or (transaction.id not in local and transaction.id not in snapshot):
             if transaction.id in in_sheet or transaction.id in local:
                 transaction = transaction.copy(id=new_id())  # a copied row: a new transaction
-            db.add(transaction)
             local[transaction.id] = transaction
             result.added_from_sheet.append(transaction)
             snapshot[transaction.id] = row_key(transaction)
         in_sheet[transaction.id] = transaction
 
+    known = [i for i in snapshot if i in local]
+    emptied = bool(known) and not any(i in in_sheet or i in broken_ids for i in known) and (len(known) > 1 or not values)
+    if emptied:
+        result.problems.append((1, "The rows were gone from the sheet. Nothing was deleted from the app: they were put back"))
+        snapshot = {}
     for transaction_id, mine in list(local.items()):
         if transaction_id in broken_ids:
             continue
         theirs, before = in_sheet.get(transaction_id), snapshot.get(transaction_id)
         if theirs is None:
             if before is not None and row_key(mine) == before:  # deleted in the sheet, untouched in the app
-                db.delete(transaction_id)
                 del local[transaction_id]
                 result.deleted_from_sheet.append(mine)
             continue
         if before is not None and row_key(theirs) != before and row_key(mine) == before:
             updated = mine.copy(date=theirs.date, kind=theirs.kind, amount=theirs.amount, category=theirs.category,
                                 description=theirs.description, account=theirs.account)
-            db.update(updated)
             local[transaction_id] = updated
             result.changed_from_sheet.append(updated)
 
     rows = [HEADERS] + kept_problem_rows + [row_values(t) for t in sorted(local.values(),
                                                                           key=lambda t: (t.date, t.id),
                                                                           reverse=True)]
-    sheet.clear()
-    sheet.update(values=rows, range_name="A1", value_input_option="USER_ENTERED")
-    _format(spreadsheet, sheet, db)
+    _replace(sheet, rows, values)
+    for added in result.added_from_sheet:
+        db.add(added)
+    for changed in result.changed_from_sheet:
+        db.update(changed)
+    for deleted in result.deleted_from_sheet:
+        db.delete(deleted.id)
     db.set_setting(snapshot_key, json.dumps({t.id: row_key(t) for t in local.values()}))
     result.rows_written = len(local)
+    _format(spreadsheet, sheet, db)
     write_summary(db, spreadsheet, today)
     return result
+
+
+def _replace(sheet: Worksheet, rows: list[list[Any]], old: list[list[Any]]) -> None:
+    """Put `rows` in place of what the sheet held, in one request: there is never a moment with an empty sheet."""
+    if len(rows) > sheet.row_count:  # a new sheet has 1,000 rows, and Google refuses to write below the last one
+        sheet.resize(rows=len(rows) + 500)
+    width = max(len(HEADERS), max((len(row) for row in old), default=0))
+    height = max(len(rows), len(old))
+    padded = [[*row, *[""] * (width - len(row))] for row in rows] + [[""] * width] * (height - len(rows))
+    sheet.update(values=padded, range_name="A1", value_input_option="USER_ENTERED")
 
 
 def _is_header(cells: list[Any]) -> bool:
@@ -275,7 +308,7 @@ def write_summary(db: Database, spreadsheet: Any, today: date) -> None:
                              ["Saved", float(summary.balance), "", ""], ["", "", "", ""],
                              ["Category", "Spent", "Budget", "Left"]]
     for total in summary.categories:
-        rows.append([total.category, float(total.spent), float(total.budget) if total.budget is not None else "",
+        rows.append([_text(total.category), float(total.spent), float(total.budget) if total.budget is not None else "",
                      float(total.left) if total.left is not None else ""])
     rows += [["", "", "", ""], ["Month", "Income", "Spent", "Saved"]]
     for month in db.trend(today.year, today.month, 12):

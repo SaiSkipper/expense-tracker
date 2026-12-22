@@ -5,7 +5,9 @@ Amounts are stored as whole thousandths (12.345 JOD → 12345), so totals are ex
 
 from __future__ import annotations
 
+import re
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -133,24 +135,25 @@ class Database:
     def add_many(self, transactions: list[Transaction], skip_duplicates: bool = True
                  ) -> tuple[list[Transaction], list[Transaction]]:
         """Add in one go. Returns (added, duplicates): a statement imported twice adds nothing the second time."""
-        added, duplicates = [], []
-        seen = self._fingerprints() if skip_duplicates else set()
+        added, duplicates = self.split_duplicates(transactions) if skip_duplicates else (list(transactions), [])
         with self.conn:
-            for transaction in transactions:
-                key = fingerprint(transaction)
-                if key in seen:
-                    duplicates.append(transaction)
-                    continue
-                seen.add(key)
+            for transaction in added:
                 self._insert(transaction)
-                added.append(transaction)
         return added, duplicates
 
-    def _fingerprints(self) -> set[tuple]:
-        return {fingerprint(t) for t in self.transactions()}
-
-    def is_duplicate(self, transaction: Transaction) -> bool:
-        return fingerprint(transaction) in self._fingerprints()
+    def split_duplicates(self, transactions: list[Transaction]) -> tuple[list[Transaction], list[Transaction]]:
+        """(new, already here). Two equal rows in one file are two purchases (two bus tickets on one day), so
+        as many are taken for old ones as there are in the database, and no more."""
+        known = Counter(fingerprint(t) for t in self.transactions())
+        new, old = [], []
+        for transaction in transactions:
+            key = fingerprint(transaction)
+            if known[key] > 0:
+                known[key] -= 1
+                old.append(transaction)
+            else:
+                new.append(transaction)
+        return new, old
 
     def update(self, transaction: Transaction) -> None:
         """Save changes. A new category for a shop is remembered for its next transactions."""
@@ -191,8 +194,9 @@ class Database:
             where.append("kind = ?")
             values.append(kind.value)
         if search.strip():
-            where.append("(description LIKE ? OR category LIKE ? OR account LIKE ?)")
-            values += [f"%{search.strip()}%"] * 3
+            where.append(r"(description LIKE ? ESCAPE '\' OR category LIKE ? ESCAPE '\' OR account LIKE ? ESCAPE '\')")
+            text = re.sub(r"([\\%_])", r"\\\1", search.strip())  # % and _ mean themselves, not "anything"
+            values += [f"%{text}%"] * 3
         sql = "SELECT * FROM transactions" + (" WHERE " + " AND ".join(where) if where else "")
         rows = self.conn.execute(sql + " ORDER BY date DESC, rowid DESC", values).fetchall()
         return [_transaction(row) for row in rows]

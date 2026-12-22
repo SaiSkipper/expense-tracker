@@ -22,7 +22,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from .db import Database, month_range
-from .models import Kind, Transaction
+from .models import THREE_DECIMALS, Kind, Transaction
 
 NAVY = "1F4E79"
 HEADER_FILL = PatternFill("solid", fgColor=NAVY)
@@ -33,7 +33,8 @@ THIN = Side(style="thin", color="D1D5DB")
 
 
 def money_format(currency: str) -> str:
-    decimals = "0.000" if currency in ("JOD", "KWD", "BHD", "OMR") else "0.00"
+    decimals = "0.000" if currency in THREE_DECIMALS else "0.00"
+    currency = currency.replace('"', "")
     return f'#,##{decimals} "{currency}";[Red]-#,##{decimals} "{currency}"' if currency else f"#,##{decimals}"
 
 
