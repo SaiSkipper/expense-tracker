@@ -172,7 +172,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-GitHub Actions runs the tests on Windows and Ubuntu with Python 3.10, 3.12 and 3.13. It also imports the sample
+GitHub Actions runs the tests on Windows and Ubuntu with Python 3.10, 3.12, 3.13 and 3.14. It also imports the sample
 statement and builds a report.
 
 ## License
