@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "expense-tracker"
-version = "1.0.0"
+version = "1.1.0"
 description = "Record spending, import bank statements, keep monthly budgets, make Excel reports and sync with Google Sheets."
 readme = "README.md"
 requires-python = ">=3.10"

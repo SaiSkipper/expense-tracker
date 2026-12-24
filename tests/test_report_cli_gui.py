@@ -181,3 +181,22 @@ def test_csv_export_defuses_formulas(db, tmp_path):
     assert rows[0]["description"] == "'" + TRAP
     assert rows[0]["category"] == "'+1+1" and rows[0]["account"] == "'@SUM(1)"
     assert rows[0]["amount"] == "-3.00"  # a negative amount is a number, not a formula: no quote
+
+
+def test_an_unexpected_error_is_shown_once(monkeypatch):
+    import types
+
+    from expense_tracker import gui as module
+
+    shown = []
+    window = types.SimpleNamespace()
+    module.show_errors(window)
+    error = ValueError("odd file")
+
+    def showerror(title, text):
+        shown.append(text)
+        window.report_callback_exception(ValueError, error, None)  # it repeats while the message is open
+
+    monkeypatch.setattr(module.messagebox, "showerror", showerror)
+    window.report_callback_exception(ValueError, error, None)
+    assert len(shown) == 1 and "ValueError: odd file" in shown[0]

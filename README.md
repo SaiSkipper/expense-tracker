@@ -44,6 +44,14 @@ so you can add expenses from your phone.
 |---|---|---|
 | ![Add](docs/screenshots/add.png) | ![Import](docs/screenshots/import.png) | ![Budgets](docs/screenshots/budgets.png) |
 
+## Download for Windows
+
+**[Download ExpenseTracker-windows.zip](https://github.com/SaiSkipper/expense-tracker/releases/latest/download/ExpenseTracker-windows.zip)**,
+extract it and start `ExpenseTracker.exe`. Python is not needed.
+
+The program is built from this code by [GitHub Actions](.github/workflows/release.yml), but it is not signed with a
+paid certificate. Windows may warn about it, and Smart App Control refuses to start it. If so, use Python as below.
+
 ## Install
 
 You need Python 3.10 or newer.
